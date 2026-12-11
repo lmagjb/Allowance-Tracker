@@ -1,4 +1,6 @@
-// Paste your Firebase web app settings here.
+// Firebase web app settings. On Cloudflare or Vercel, set the FIREBASE_* environment
+// variables instead and build-config.mjs fills this file in at build time.
+// For testing on your own computer you can paste the values here, but don't commit them.
 // Firebase console > Project settings > General > Your apps > Web app > SDK setup and configuration > Config.
 //
 // These values are not secrets. Every Firebase web app ships them to the browser.

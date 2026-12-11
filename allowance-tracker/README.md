@@ -60,8 +60,31 @@ App Check makes Firebase accept requests only from your own site.
 
 The site needs HTTPS for sign-in, offline mode and installing. The app files are in the `allowance-tracker/` folder of this repo.
 
-- **Vercel:** import the repo, set **Root Directory** to `allowance-tracker`, Framework Preset **Other**, no build command. `vercel.json` adds the security headers.
-- **Cloudflare Pages:** connect the repo, set the build output directory to `allowance-tracker`, no build command. `_headers` adds the security headers.
+Keep your Firebase settings in the host's environment variables instead of committing them. At build time, `build-config.mjs` writes them into `firebase-config.js`. Leave `firebase-config.js` in the repo with its placeholders.
+
+| Variable | Where it comes from |
+|---|---|
+| `FIREBASE_API_KEY` | `apiKey` in your Firebase web config |
+| `FIREBASE_AUTH_DOMAIN` | `authDomain` |
+| `FIREBASE_PROJECT_ID` | `projectId` |
+| `FIREBASE_STORAGE_BUCKET` | `storageBucket` |
+| `FIREBASE_MESSAGING_SENDER_ID` | `messagingSenderId` |
+| `FIREBASE_APP_ID` | `appId` |
+| `APPCHECK_SITE_KEY` | optional, your reCAPTCHA v3 site key |
+
+These values still reach the browser, because a web app needs them to talk to Firebase. Environment variables keep them out of your repo; the security rules are what protect the data.
+
+**Cloudflare Pages:** Workers & Pages > Create application > Pages > Import an existing Git repository > pick this repo.
+- Production branch: `main`
+- Build command: `node allowance-tracker/build-config.mjs`
+- Build output directory: `allowance-tracker`
+- Environment variables: add the ones above (Settings > Variables and Secrets after the first deploy, then redeploy)
+
+`_headers` adds the security headers.
+
+**Vercel:** import the repo, set Root Directory to `allowance-tracker`, Framework Preset **Other**, Build Command `node build-config.mjs`, Output Directory `.`, and add the variables above under Settings > Environment Variables. `vercel.json` adds the security headers.
+
+After the first deploy, add the site's address (for example `your-app.pages.dev`) to Firebase: Authentication > Settings > Authorized domains.
 
 If you use a custom `authDomain`, add it to `frame-src` in the Content Security Policy in `vercel.json` and `_headers`.
 
@@ -82,7 +105,8 @@ Then open the address it prints. The offline service worker only runs over HTTPS
 
 - `index.html`: the page and styles
 - `app.js`: sign-in, data and the tracker logic
-- `firebase-config.js`: your Firebase web app settings
+- `firebase-config.js`: your Firebase web app settings (filled in at build time)
+- `build-config.mjs`: writes `firebase-config.js` from environment variables
 - `firestore.rules`: who can read and write what
 - `firebase.json`: lets the Firebase CLI deploy the rules
 - `manifest.webmanifest`, `sw.js`, icons: install and offline support
