@@ -74,6 +74,13 @@ Keep your Firebase settings in the host's environment variables instead of commi
 
 These values still reach the browser, because a web app needs them to talk to Firebase. Environment variables keep them out of your repo; the security rules are what protect the data.
 
+**Cloudflare Workers (Workers Builds):** connect this repo in Workers & Pages > Create application > Import a repository. `wrangler.jsonc` at the repo root tells Cloudflare to serve the `allowance-tracker` folder.
+- Build command: `node allowance-tracker/build-config.mjs`
+- Deploy command: `npx wrangler deploy`
+- Build variables: add the variables above under Settings > Build > Variables and secrets, then retry the build
+
+`_headers` adds the security headers, and `.assetsignore` keeps the setup files off the live site.
+
 **Cloudflare Pages:** Workers & Pages > Create application > Pages > Import an existing Git repository > pick this repo.
 - Production branch: `main`
 - Build command: `node allowance-tracker/build-config.mjs`
@@ -84,7 +91,7 @@ These values still reach the browser, because a web app needs them to talk to Fi
 
 **Vercel:** import the repo, set Root Directory to `allowance-tracker`, Framework Preset **Other**, Build Command `node build-config.mjs`, Output Directory `.`, and add the variables above under Settings > Environment Variables. `vercel.json` adds the security headers.
 
-After the first deploy, add the site's address (for example `your-app.pages.dev`) to Firebase: Authentication > Settings > Authorized domains.
+After the first deploy, add the site's address (for example `your-app.your-name.workers.dev` or `your-app.pages.dev`) to Firebase: Authentication > Settings > Authorized domains.
 
 If you use a custom `authDomain`, add it to `frame-src` in the Content Security Policy in `vercel.json` and `_headers`.
 

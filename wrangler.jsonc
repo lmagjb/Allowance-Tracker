@@ -1,0 +1,8 @@
+{
+  // Cloudflare Workers settings: serve the app folder as a static site.
+  "name": "allowance-tracker",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./allowance-tracker"
+  }
+}
