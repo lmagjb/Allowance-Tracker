@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4a2fa8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Allowance">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Allowance tracker</title>
+<meta name="claude:search" content="A personal allowance tracker in Philippine pesos. Set a weekly or monthly allowance, log each expense with a category and note, and see what is left, a daily budget for the days remaining, and whether spending is ahead of or behind pace. Clean violet and white budgeting app that works on a phone, like a baon or pocket money tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday money tool: calm, quick to use between classes
+   IDEA a baon envelope: the allowance goes in, spending comes out, a pace mark shows where you should be today
+   PICTURE the balance card: big pesos left, a wide meter of spent vs. time elapsed, daily budget beside it
+   COLOUR white ground, 100-peso violet as the dominant field, coral accent for overspending, lavender support
+   TYPE Sora for figures and titles, Inter for text
+   LAYOUT laptop: balance band full width, then add-form left and list right; phone: title, balance, form, list */
+:root{color-scheme:light;--bg:#ffffff;--ink:#1b1530;--mute:#625b78;--line:#e6e1f3;--card:#f6f3ff;--vio:#4a2fa8;--vio2:#d9cffd;--acc:#ff6b4a;--ok:#1f7a4d}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#110d1f;--ink:#efeaff;--mute:#a9a1c4;--line:#2c2545;--card:#1a1430;--vio:#3a2390;--vio2:#5b45c2;--ok:#6fd6a0}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#110d1f;--ink:#efeaff;--mute:#a9a1c4;--line:#2c2545;--card:#1a1430;--vio:#3a2390;--vio2:#5b45c2;--ok:#6fd6a0}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.fig-n{font-family:Sora,Inter,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(26px,4vw,36px)}
+h2{font-size:20px;margin-bottom:12px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(16px,4vw,env(safe-area-inset-right,0px)) 0 max(16px,4vw,env(safe-area-inset-left,0px))}
+body{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:22px 0 16px}
+.band{background:var(--vio);color:#fff}
+.bal{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;padding:28px 0 30px}
+.lbl{font-size:14px;opacity:.82}
+.fig-n{font-size:clamp(44px,8vw,76px);font-weight:700;white-space:nowrap}
+.fig-n.neg{color:#ffb4a3}
+.meter{position:relative;height:22px;border-radius:11px;background:rgba(255,255,255,.18);margin:18px 0 8px;overflow:visible}
+.meter i{position:absolute;inset:0 auto 0 0;border-radius:11px;background:#fff;transition:width .5s ease}
+.meter i.over{background:var(--acc)}
+.meter b{position:absolute;top:-6px;bottom:-6px;width:3px;background:#ffd84d;border-radius:2px}
+.mrow{display:flex;justify-content:space-between;gap:10px;font-size:14px;opacity:.9;flex-wrap:wrap}
+.pace{margin-top:12px;font-weight:500}
+.side{display:grid;gap:12px;align-content:start}
+.tile{background:rgba(255,255,255,.12);border-radius:14px;padding:14px 16px}
+.tile .v{font:700 26px/1.1 Sora,Inter,sans-serif;white-space:nowrap}
+.tile .s{font-size:14px;opacity:.82}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px;padding:28px 0 48px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
+input,select{font:16px Inter,system-ui,sans-serif;width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--vio2);outline-offset:2px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:9px 14px;min-height:44px;font:500 15px Inter,sans-serif;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--vio);border-color:var(--vio);color:#fff}
+.btn{border:0;border-radius:12px;background:var(--vio);color:#fff;font:600 16px Inter,sans-serif;padding:12px 18px;min-height:46px;cursor:pointer;width:100%;margin-top:16px}
+.ghost{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:9px 14px;min-height:44px;font:500 15px Inter,sans-serif;cursor:pointer}
+.band .ghost{border-color:rgba(255,255,255,.4);color:#fff}
+.err{color:var(--acc);font-size:14px;min-height:20px;margin-top:6px}
+.cats{display:grid;gap:8px;margin-top:6px}
+.cat{display:grid;grid-template-columns:6.5em minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
+.cat .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.cat .bar i{display:block;height:100%;background:var(--vio2)}
+.cat .amt{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.day{margin-top:18px}
+.day h3{font:600 14px Inter,sans-serif;color:var(--mute);margin:0 0 6px;display:flex;justify-content:space-between}
+.item{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.dot{width:36px;height:36px;border-radius:10px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font:600 13px Sora,sans-serif;color:var(--vio)}
+:root[data-theme=dark] .dot{color:var(--vio2)}
+.item .t{font-weight:500}.item .n{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.item .a{font:600 16px Sora,sans-serif;white-space:nowrap}
+.del{border:0;background:transparent;color:var(--mute);width:44px;height:44px;border-radius:10px;cursor:pointer;font-size:20px}
+.del:hover{background:var(--card);color:var(--acc)}
+.empty{color:var(--mute);padding:20px 0}
+.sample{font-size:14px;color:var(--mute);display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 12px 10px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:15px;max-width:calc(100% - 32px)}
+.toast button{background:transparent;border:0;color:var(--vio2);font:600 15px Inter,sans-serif;min-height:40px;cursor:pointer}
+dialog{border:0;border-radius:18px;padding:22px;width:min(420px,calc(100% - 32px));background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgba(10,6,25,.55)}
+.over-msg{background:rgba(255,255,255,.14);border-radius:12px;padding:12px 14px;margin-top:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+[hidden]{display:none!important}
+@media(max-width:760px){.bal{grid-template-columns:minmax(0,1fr)}.side{grid-template-columns:repeat(auto-fit,minmax(9em,1fr))}main{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.meter i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>Allowance tracker</h1><div class="lbl" id="periodTxt" style="color:var(--mute)"></div></div>
+    <button class="ghost" id="setBtn" type="button">Allowance settings</button>
+  </header>
+</div>
+<section class="band">
+  <div class="wrap bal">
+    <div>
+      <div class="lbl">Left to spend</div>
+      <div class="fig-n" id="left">₱0</div>
+      <div class="meter" aria-hidden="true"><i id="mFill"></i><b id="mPace"></b></div>
+      <div class="mrow"><span id="mSpent"></span><span id="mTotal"></span></div>
+      <div class="pace" id="pace"></div>
+      <div class="over-msg" id="endedBox" hidden><span id="endedTxt"></span><button class="ghost" id="newPeriod" type="button">Start new period</button></div>
+    </div>
+    <div class="side">
+      <div class="tile"><div class="s">You can spend per day</div><div class="v" id="daily">₱0</div><div class="s" id="daysLeft"></div></div>
+      <div class="tile"><div class="s">Spent today</div><div class="v" id="today">₱0</div><div class="s" id="todayNote"></div></div>
+    </div>
+  </div>
+</section>
+<div class="wrap">
+<main>
+  <section>
+    <form class="panel" id="form" novalidate>
+      <h2>Log an expense</h2>
+      <div class="row2">
+        <div><label for="amt">Amount (₱)</label><input id="amt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></div>
+        <div><label for="date">Date</label><input id="date" type="date"></div>
+      </div>
+      <label>Category</label>
+      <div class="chips" id="chips"></div>
+      <label for="note">Note (optional)</label>
+      <input id="note" type="text" maxlength="80" placeholder="e.g. lunch at the canteen">
+      <button class="btn" type="submit">Add expense</button>
+      <div class="err" id="err" role="alert"></div>
+    </form>
+    <div class="panel" style="margin-top:20px">
+      <h2>Where it went</h2>
+      <div class="cats" id="cats"></div>
+    </div>
+  </section>
+  <section>
+    <h2>This period's expenses</h2>
+    <div class="sample" id="sampleNote" hidden>These are sample entries so you can see how it works. <button class="ghost" id="clearSample" type="button">Clear samples</button></div>
+    <div id="list"></div>
+  </section>
+</main>
+</div>
+
+<dialog id="dlg">
+  <form id="setForm" method="dialog">
+    <h2>Allowance settings</h2>
+    <label for="sAmt">Allowance amount (₱)</label>
+    <input id="sAmt" type="number" inputmode="decimal" min="1" step="0.01">
+    <label for="sPer">Period</label>
+    <select id="sPer"><option value="weekly">Weekly (7 days)</option><option value="monthly">Monthly</option></select>
+    <label for="sStart">Period starts on</label>
+    <input id="sStart" type="date">
+    <div class="err" id="sErr" role="alert"></div>
+    <div class="row2"><button class="ghost" type="button" id="sCancel" style="margin-top:16px">Cancel</button><button class="btn" type="submit" id="sSave">Save</button></div>
+  </form>
+</dialog>
+<div class="toast" id="toast" hidden><span id="toastTxt"></span><button type="button" id="undo">Undo</button></div>
+
+<script>
+{
+const CATS=[["food","Food","Fd"],["transport","Transport","Tr"],["school","School","Sc"],["load","Load","Ld"],["other","Other","Ot"]];
+const KEY="allowance-tracker-v1";
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const parse=s=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const todayStr=()=>ymd(new Date());
+const daysBetween=(a,b)=>Math.round((parse(b)-parse(a))/864e5);
+const peso=n=>(n<0?"−":"")+"₱"+Math.abs(n).toLocaleString("en-PH",{minimumFractionDigits:Math.abs(n)%1?2:0,maximumFractionDigits:2});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDay=s=>{const t=todayStr();if(s===t)return "Today";if(s===ymd(addDays(new Date(),-1)))return "Yesterday";return parse(s).toLocaleDateString("en-PH",{weekday:"short",month:"short",day:"numeric"})};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+function sampleState(){
+  const t=new Date(),start=addDays(t,-3);
+  const d=n=>ymd(addDays(t,-n));
+  return {amount:1500,period:"weekly",start:ymd(start),sample:true,entries:[
+    {id:uid(),amt:65,cat:"food",note:"Lunch at the canteen",date:d(0),ts:Date.now()},
+    {id:uid(),amt:26,cat:"transport",note:"Jeep to school and back",date:d(0),ts:Date.now()-1},
+    {id:uid(),amt:99,cat:"load",note:"Data promo",date:d(1),ts:Date.now()-2},
+    {id:uid(),amt:80,cat:"food",note:"Merienda with classmates",date:d(1),ts:Date.now()-3},
+    {id:uid(),amt:45,cat:"school",note:"Printing for a report",date:d(2),ts:Date.now()-4},
+    {id:uid(),amt:26,cat:"transport",note:"Jeep",date:d(2),ts:Date.now()-5},
+    {id:uid(),amt:70,cat:"food",note:"Silog",date:d(3),ts:Date.now()-6}
+  ]};
+}
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
+if(!S||!Array.isArray(S.entries)||!S.start)S=sampleState();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+function periodEnd(){
+  const s=parse(S.start);
+  if(S.period==="monthly"){const e=new Date(s.getFullYear(),s.getMonth()+1,s.getDate());return ymd(addDays(e,-1))}
+  return ymd(addDays(s,6));
+}
+
+let cat="food";
+$("chips").innerHTML=CATS.map(([k,l])=>`<button type="button" class="chip" data-k="${k}" aria-pressed="${k===cat}">${l}</button>`).join("");
+$("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;cat=b.dataset.k;for(const c of $("chips").children)c.setAttribute("aria-pressed",c.dataset.k===cat)});
+$("date").value=todayStr();
+
+function render(){
+  const end=periodEnd(),t=todayStr();
+  const inP=S.entries.filter(x=>x.date>=S.start&&x.date<=end);
+  const spent=inP.reduce((a,x)=>a+x.amt,0);
+  const left=S.amount-spent;
+  const total=daysBetween(S.start,end)+1;
+  const ended=t>end, notYet=t<S.start;
+  const elapsed=notYet?0:ended?total:daysBetween(S.start,t)+1;
+  const daysLeft=ended?0:notYet?total:daysBetween(t,end)+1;
+  const spentToday=inP.filter(x=>x.date===t).reduce((a,x)=>a+x.amt,0);
+
+  $("periodTxt").textContent=(S.period==="monthly"?"Monthly":"Weekly")+" allowance of "+peso(S.amount)+" · "+parse(S.start).toLocaleDateString("en-PH",{month:"short",day:"numeric"})+" to "+parse(end).toLocaleDateString("en-PH",{month:"short",day:"numeric"});
+  $("left").textContent=peso(left);$("left").classList.toggle("neg",left<0);
+  const pct=Math.min(100,S.amount?spent/S.amount*100:0);
+  $("mFill").style.width=pct+"%";$("mFill").classList.toggle("over",spent>S.amount);
+  const pacePct=Math.min(100,elapsed/total*100);
+  $("mPace").style.left="calc("+pacePct+"% - 1.5px)";
+  $("mSpent").textContent=peso(spent)+" spent";
+  $("mTotal").textContent="of "+peso(S.amount);
+  const should=S.amount*elapsed/total, diff=should-spent;
+  $("pace").textContent=notYet?"This period hasn't started yet.":left<0?"You're "+peso(-left)+" over your allowance.":Math.abs(diff)<1?"You're right on pace. The yellow mark is where you'd be if you spent evenly.":diff>0?"You're "+peso(diff)+" under pace. The yellow mark is where even spending would put you today.":"You're "+peso(-diff)+" ahead of pace. Spend a little less to catch up.";
+  $("daily").textContent=ended?"—":peso(Math.max(0,left)/daysLeft);
+  $("daysLeft").textContent=ended?"This period is over":daysLeft===1?"Last day, including today":"for "+daysLeft+" days, including today";
+  $("today").textContent=peso(spentToday);
+  const budgetToday=ended?0:(Math.max(0,left)+spentToday)/daysLeft;
+  $("todayNote").textContent=ended?"":spentToday>budgetToday?"Over today's share of "+peso(budgetToday):"Today's share is "+peso(budgetToday);
+  $("endedBox").hidden=!ended;
+  if(ended)$("endedTxt").textContent="This period ended "+fmtDay(end).toLowerCase()+" with "+peso(left)+" left.";
+
+  const byCat=CATS.map(([k,l])=>[l,inP.filter(x=>x.cat===k).reduce((a,x)=>a+x.amt,0)]);
+  const mx=Math.max(1,...byCat.map(c=>c[1]));
+  $("cats").innerHTML=spent?byCat.map(([l,v])=>`<div class="cat"><span>${l}</span><span class="bar"><i style="width:${v/mx*100}%"></i></span><span class="amt">${peso(v)}</span></div>`).join(""):`<div class="empty">Nothing spent yet this period.</div>`;
+
+  $("sampleNote").hidden=!S.sample;
+  const days=[...new Set(inP.map(x=>x.date))].sort().reverse();
+  $("list").innerHTML=days.length?days.map(d=>{
+    const its=inP.filter(x=>x.date===d).sort((a,b)=>b.ts-a.ts);
+    return `<div class="day"><h3><span>${esc(fmtDay(d))}</span><span>${peso(its.reduce((a,x)=>a+x.amt,0))}</span></h3>`+its.map(x=>{const c=CATS.find(c=>c[0]===x.cat)||CATS[4];return `<div class="item"><span class="dot">${c[2]}</span><div><div class="t">${c[1]}</div>${x.note?`<div class="n">${esc(x.note)}</div>`:""}</div><span class="a">${peso(x.amt)}</span><button class="del" type="button" data-id="${esc(x.id)}" aria-label="Delete ${c[1]} expense of ${peso(x.amt)}">×</button></div>`}).join("")+`</div>`}).join(""):`<div class="empty">No expenses logged this period. Add your first one on the left.</div>`;
+}
+
+$("form").addEventListener("submit",e=>{
+  e.preventDefault();
+  const a=Math.round(parseFloat($("amt").value)*100)/100;
+  if(!(a>0)){$("err").textContent="Enter an amount above ₱0.";$("amt").focus();return}
+  const d=$("date").value||todayStr();
+  if(S.sample){S.entries=[];S.sample=false}
+  S.entries.push({id:uid(),amt:a,cat,note:$("note").value.trim(),date:d,ts:Date.now()});
+  save();$("err").textContent="";$("amt").value="";$("note").value="";
+  const end=periodEnd();
+  if(d<S.start||d>end)$("err").textContent="Saved, but that date is outside the current period, so it isn't counted here.";
+  render();$("amt").focus();
+});
+
+let lastDel=null,tTimer;
+$("list").addEventListener("click",e=>{
+  const b=e.target.closest(".del");if(!b)return;
+  const i=S.entries.findIndex(x=>x.id===b.dataset.id);if(i<0)return;
+  lastDel=S.entries.splice(i,1)[0];save();render();
+  $("toastTxt").textContent="Deleted "+peso(lastDel.amt)+" expense";$("toast").hidden=false;
+  clearTimeout(tTimer);tTimer=setTimeout(()=>{$("toast").hidden=true;lastDel=null},6000);
+});
+$("undo").addEventListener("click",()=>{if(lastDel){S.entries.push(lastDel);lastDel=null;save();render()}$("toast").hidden=true});
+$("clearSample").addEventListener("click",()=>{S.entries=[];S.sample=false;save();render()});
+$("newPeriod").addEventListener("click",()=>{S.start=todayStr();S.sample=false;save();render()});
+
+const dlg=$("dlg");
+$("setBtn").addEventListener("click",()=>{$("sAmt").value=S.amount;$("sPer").value=S.period;$("sStart").value=S.start;$("sErr").textContent="";dlg.showModal?dlg.showModal():dlg.setAttribute("open","")});
+$("sCancel").addEventListener("click",()=>dlg.close());
+$("setForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const a=Math.round(parseFloat($("sAmt").value)*100)/100;
+  if(!(a>0)){$("sErr").textContent="Enter an allowance above ₱0.";return}
+  if(!$("sStart").value){$("sErr").textContent="Pick a start date.";return}
+  S.amount=a;S.period=$("sPer").value;S.start=$("sStart").value;save();dlg.close();render();
+});
+
+render();
+if("serviceWorker" in navigator&&location.protocol==="https:"){try{navigator.serviceWorker.register("sw.js").catch(()=>{})}catch(e){}}
+setInterval(()=>{if(document.visibilityState==="visible")render()},60000);
+}
+</script>
+</body>
+</html>
