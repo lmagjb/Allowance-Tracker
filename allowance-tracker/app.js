@@ -1,43 +1,24 @@
-// Allowance tracker: sign-in with Firebase Auth, data in Cloud Firestore.
-// Each user's data lives under users/{uid}; firestore.rules lets only that
-// signed-in, verified user read or write it.
-import { firebaseConfig, appCheckSiteKey } from "./firebase-config.js";
+// Allowance tracker: sign-in with Supabase Auth, data in Supabase (Postgres).
+// Row Level Security in supabase/schema.sql lets each signed-in user read and
+// write only their own rows. The publishable key in config.js is safe to ship.
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 
 const $ = id => document.getElementById(id);
-const VIEWS = ["loadView", "authView", "verifyView", "setupView", "app"];
+const VIEWS = ["loadView", "authView", "verifyView", "newPassView", "setupView", "app"];
 const show = v => { for (const id of VIEWS) $(id).hidden = id !== v; };
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
-const ready = firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).startsWith("PASTE");
-if (!ready) {
-  show("setupView");
-} else {
-  start().catch(() => {
-    show("setupView");
-    $("setupView").querySelector("p").textContent = "The app couldn't connect to Firebase. Check your internet connection and the settings in firebase-config.js, then reload.";
+const ready = /^https:\/\/.+/.test(SUPABASE_URL || "") && SUPABASE_PUBLISHABLE_KEY && !String(SUPABASE_PUBLISHABLE_KEY).startsWith("PASTE");
+if (!ready || !window.supabase) show("setupView");
+else start();
+
+function start() {
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" }
   });
-}
-
-async function start() {
-  const V = "10.14.1", G = "https://www.gstatic.com/firebasejs/" + V + "/";
-  const { initializeApp } = await import(G + "firebase-app.js");
-  const A = await import(G + "firebase-auth.js");
-  const F = await import(G + "firebase-firestore.js");
-  const fb = initializeApp(firebaseConfig);
-
-  // App Check: blocks requests that don't come from your own site. Optional.
-  if (appCheckSiteKey && !String(appCheckSiteKey).startsWith("PASTE")) {
-    const AC = await import(G + "firebase-app-check.js");
-    AC.initializeAppCheck(fb, { provider: new AC.ReCaptchaV3Provider(appCheckSiteKey), isTokenAutoRefreshEnabled: true });
-  }
-
-  const auth = A.getAuth(fb);
-  let db;
-  try { db = F.initializeFirestore(fb, { localCache: F.persistentLocalCache() }); }
-  catch (e) { db = F.getFirestore(fb); }
 
   const CATS = [["food", "Food", "Fd"], ["transport", "Transport", "Tr"], ["school", "School", "Sc"], ["load", "Load", "Ld"], ["other", "Other", "Ot"]];
   const CAT_KEYS = CATS.map(c => c[0]);
@@ -52,15 +33,14 @@ async function start() {
   const peso = n => (n < 0 ? "−" : "") + "₱" + Math.abs(n).toLocaleString("en-PH", { minimumFractionDigits: Math.abs(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmtDay = s => { const t = todayStr(); if (s === t) return "Today"; if (s === ymd(addDays(new Date(), -1))) return "Yesterday"; return parse(s).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric" }); };
+  const newId = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 
-  // State: settings doc + entries subcollection
-  let S = null, userRef = null, entriesCol = null, unsubs = [];
-  const stop = () => { unsubs.forEach(u => u()); unsubs = []; };
-  const cleanEntry = (id, e) => ({ id, amt: Number(e.amt) || 0, cat: CAT_KEYS.includes(e.cat) ? e.cat : "other", note: String(e.note || "").slice(0, 80), date: isYmd(e.date) ? e.date : todayStr(), ts: Number(e.ts) || 0 });
-  const fail = () => { $("err").textContent = "Couldn't save to your account. Check your connection; it will retry when you're back online."; };
-  const saveSettings = () => F.setDoc(userRef, { amount: S.amount, period: S.period, start: S.start }).catch(fail);
-  const putEntry = e => F.setDoc(F.doc(entriesCol, e.id), { amt: e.amt, cat: e.cat, note: e.note, date: e.date, ts: e.ts }).catch(fail);
-  const removeEntry = id => F.deleteDoc(F.doc(entriesCol, id)).catch(fail);
+  let S = null, user = null, loading = false;
+  const cacheKey = () => "allowance-cache-" + user.id;
+  const cacheSave = () => { try { localStorage.setItem(cacheKey(), JSON.stringify(S)); } catch (e) {} };
+  const cacheLoad = () => { try { return JSON.parse(localStorage.getItem(cacheKey())); } catch (e) { return null; } };
+  const cacheClear = () => { try { for (const k of Object.keys(localStorage)) if (k.startsWith("allowance-cache-")) localStorage.removeItem(k); } catch (e) {} };
+  const fail = () => { $("err").textContent = "Couldn't save to your account. Check your connection and try again."; };
 
   /* ---------- sign in ---------- */
   let mode = "in";
@@ -78,126 +58,148 @@ async function start() {
   $("tabIn").onclick = () => setMode("in");
   $("tabUp").onclick = () => setMode("up");
   const nice = e => {
-    const c = (e && e.code) || "";
-    return ({
-      "auth/invalid-credential": "That email and password don't match an account.",
-      "auth/wrong-password": "That email and password don't match an account.",
-      "auth/user-not-found": "That email and password don't match an account.",
-      "auth/email-already-in-use": "An account already uses that email. Try Sign in.",
-      "auth/weak-password": "Use at least 8 characters, with a letter and a number.",
-      "auth/password-does-not-meet-requirements": "That password doesn't meet the rules. Use at least 8 characters, with a letter and a number.",
-      "auth/invalid-email": "That email address doesn't look right.",
-      "auth/too-many-requests": "Too many tries. Wait a few minutes and try again.",
-      "auth/network-request-failed": "No connection. Check your internet and try again.",
-      "auth/popup-closed-by-user": "Google sign-in was closed before it finished.",
-      "auth/popup-blocked": "Your browser blocked the Google window. Use email instead, or allow pop-ups.",
-      "auth/operation-not-allowed": "This sign-in method isn't turned on in Firebase yet."
-    })[c] || "Something went wrong. Please try again.";
+    const m = String((e && (e.code || e.message)) || "").toLowerCase();
+    if (m.includes("invalid_credentials") || m.includes("invalid login")) return "That email and password don't match an account.";
+    if (m.includes("email_not_confirmed") || m.includes("not confirmed")) return "Confirm your email first. Check your inbox for the link.";
+    if (m.includes("weak_password") || m.includes("password should")) return "Use at least 8 characters, with a letter and a number.";
+    if (m.includes("over_email_send_rate_limit") || m.includes("rate limit") || m.includes("too many")) return "Too many tries. Wait a few minutes and try again.";
+    if (m.includes("not authorized")) return "This app can't send emails to that address yet. Ask the app's owner to set up email sending.";
+    if (m.includes("same_password")) return "Pick a password you haven't used here before.";
+    if (m.includes("fetch") || m.includes("network")) return "No connection. Check your internet and try again.";
+    return "Something went wrong. Please try again.";
   };
   const strong = pw => pw.length >= 8 && /[A-Za-z]/.test(pw) && /\d/.test(pw);
+  const home = () => location.origin + location.pathname;
 
   $("authForm").addEventListener("submit", async e => {
     e.preventDefault();
-    const em = $("aEmail").value.trim(), pw = $("aPass").value;
-    if (!em || !pw) { say("aMsg", "Enter your email and password."); return; }
-    if (mode === "up" && !strong(pw)) { say("aMsg", "Use at least 8 characters, with a letter and a number."); return; }
+    const email = $("aEmail").value.trim(), password = $("aPass").value;
+    if (!email || !password) { say("aMsg", "Enter your email and password."); return; }
+    if (mode === "up" && !strong(password)) { say("aMsg", "Use at least 8 characters, with a letter and a number."); return; }
     $("aSubmit").disabled = true; say("aMsg", "Please wait…", true);
     try {
-      if (mode === "in") await A.signInWithEmailAndPassword(auth, em, pw);
-      else { const cred = await A.createUserWithEmailAndPassword(auth, em, pw); await A.sendEmailVerification(cred.user); }
+      if (mode === "in") {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+      } else {
+        const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: home() } });
+        if (error) throw error;
+        if (!data.session) { $("vEmail").textContent = email; $("vMsg").textContent = ""; show("verifyView"); }
+      }
       $("aPass").value = "";
     } catch (err) { say("aMsg", nice(err)); }
     finally { $("aSubmit").disabled = false; }
   });
-  $("aGoogle").onclick = async () => { try { await A.signInWithPopup(auth, new A.GoogleAuthProvider()); } catch (err) { say("aMsg", nice(err)); } };
+
   $("aReset").onclick = async () => {
-    const em = $("aEmail").value.trim();
-    if (!em) { say("aMsg", "Type your email above first."); return; }
-    // Same message whether or not the account exists, so the form doesn't reveal who has one.
-    try { await A.sendPasswordResetEmail(auth, em); } catch (err) { if (err.code === "auth/network-request-failed") { say("aMsg", nice(err)); return; } }
+    const email = $("aEmail").value.trim();
+    if (!email) { say("aMsg", "Type your email above first."); return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: home() });
+    if (error && /fetch|network/i.test(error.message)) { say("aMsg", nice(error)); return; }
+    // Same message either way, so the form doesn't reveal who has an account.
     say("aMsg", "If an account uses that email, a reset link is on its way.", true);
   };
-  $("outBtn").onclick = () => A.signOut(auth);
-  $("vOut").onclick = () => A.signOut(auth);
   $("vResend").onclick = async () => {
-    try { await A.sendEmailVerification(auth.currentUser); say("vMsg", "Sent. Check your inbox and spam folder.", true); }
-    catch (err) { say("vMsg", nice(err)); }
+    const { error } = await sb.auth.resend({ type: "signup", email: $("vEmail").textContent, options: { emailRedirectTo: home() } });
+    error ? say("vMsg", nice(error)) : say("vMsg", "Sent. Check your inbox and spam folder.", true);
   };
-  $("vDone").onclick = async () => {
-    const u = auth.currentUser; if (!u) return;
-    await u.reload();
-    if (u.emailVerified) { await u.getIdToken(true); openUser(u); }
-    else say("vMsg", "Not verified yet. Open the link in the email first.");
-  };
+  $("vBack").onclick = () => { setMode("in"); show("authView"); };
+  $("outBtn").onclick = async () => { cacheClear(); await sb.auth.signOut(); };
 
-  const needsVerify = u => !u.emailVerified && u.providerData.some(p => p.providerId === "password");
-
-  A.onAuthStateChanged(auth, user => {
-    stop(); S = null; userRef = null;
-    if (!user) { show("authView"); return; }
-    if (needsVerify(user)) { $("vEmail").textContent = user.email || ""; $("vMsg").textContent = ""; show("verifyView"); return; }
-    openUser(user);
+  $("newPassForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const password = $("npPass").value;
+    if (!strong(password)) { say("npMsg", "Use at least 8 characters, with a letter and a number."); return; }
+    const { error } = await sb.auth.updateUser({ password });
+    if (error) { say("npMsg", nice(error)); return; }
+    $("npPass").value = "";
+    history.replaceState(null, "", home());
+    if (user) openUser(); else show("authView");
   });
 
-  function openUser(user) {
-    stop();
-    show("loadView");
-    $("whoTxt").textContent = user.email || user.displayName || "";
-    userRef = F.doc(db, "users", user.uid);
-    entriesCol = F.collection(userRef, "entries");
-    S = { amount: 0, period: "weekly", start: todayStr(), entries: [] };
-    let gotSettings = false, gotEntries = false;
-    const done = () => { if (gotSettings && gotEntries) { show("app"); render(); } };
-    const loadErr = () => { show("app"); $("err").textContent = "Couldn't load your data. Check your connection and that the security rules are deployed."; };
+  sb.auth.onAuthStateChange((event, session) => {
+    // Run outside the callback so Supabase isn't blocked while we load data.
+    setTimeout(() => {
+      if (event === "PASSWORD_RECOVERY") { user = session && session.user; $("npMsg").textContent = ""; show("newPassView"); return; }
+      const u = session ? session.user : null;
+      if (!u) { user = null; S = null; show("authView"); return; }
+      if (user && user.id === u.id && S && event !== "SIGNED_IN") { user = u; return; }
+      user = u;
+      if (!$("newPassView").hidden) return;
+      if (location.search.includes("code=")) history.replaceState(null, "", home());
+      openUser();
+    }, 0);
+  });
 
-    unsubs.push(F.onSnapshot(userRef, snap => {
-      if (snap.exists()) {
-        const d = snap.data();
-        S.amount = Number(d.amount) || 0;
-        S.period = d.period === "monthly" ? "monthly" : "weekly";
-        S.start = isYmd(d.start) ? d.start : todayStr();
-      } else if (snap.metadata.fromCache) {
-        return; // wait for the server before deciding this is a new account
-      } else if (!gotSettings) {
-        firstRun();
-      }
-      gotSettings = true; done(); if (gotEntries) render();
-    }, loadErr));
-
-    unsubs.push(F.onSnapshot(entriesCol, snap => {
-      S.entries = snap.docs.map(d => cleanEntry(d.id, d.data()));
-      gotEntries = true; done(); if (gotSettings) render();
-    }, loadErr));
+  /* ---------- data ---------- */
+  async function openUser() {
+    $("whoTxt").textContent = user.email || "";
+    const cached = cacheLoad();
+    if (cached) { S = cached; show("app"); render(); } else show("loadView");
+    await reload();
   }
 
-  // New account: bring over entries saved on this device by the older version, if any.
+  async function reload() {
+    if (!user || loading) return;
+    loading = true;
+    try {
+      const { data: set, error: e1 } = await sb.from("settings").select("amount, period, start").maybeSingle();
+      if (e1) throw e1;
+      if (!set) { await firstRun(); return; }
+      const base = { amount: Number(set.amount), period: set.period === "monthly" ? "monthly" : "weekly", start: set.start };
+      const end = periodEndOf(base);
+      const { data: rows, error: e2 } = await sb.from("entries").select("id, amt, cat, note, date, created_at")
+        .gte("date", base.start).lte("date", end).order("created_at", { ascending: false }).limit(2000);
+      if (e2) throw e2;
+      S = { ...base, entries: rows.map(r => ({ id: r.id, amt: Number(r.amt), cat: CAT_KEYS.includes(r.cat) ? r.cat : "other", note: r.note || "", date: r.date, ts: Date.parse(r.created_at) || 0 })) };
+      cacheSave(); show("app"); render();
+    } catch (err) {
+      if (S) { show("app"); render(); $("err").textContent = "You're offline or the server didn't answer. Showing your last saved data."; }
+      else { show("app"); $("err").textContent = "Couldn't load your data. Check your connection, and that the database setup in the README is done."; }
+    } finally { loading = false; }
+  }
+
+  // New account: create settings, and bring over entries saved on this device by the older version.
   async function firstRun() {
     let old = null;
     try { old = JSON.parse(localStorage.getItem(OLD_KEY)); } catch (e) {}
-    if (old && !old.sample && Array.isArray(old.entries) && old.entries.length) {
-      S.amount = Number(old.amount) > 0 ? Number(old.amount) : 1000;
-      S.period = old.period === "monthly" ? "monthly" : "weekly";
-      S.start = isYmd(old.start) ? old.start : todayStr();
-      saveSettings();
-      const batch = F.writeBatch(db);
-      for (const e of old.entries.slice(0, 450)) {
-        const c = cleanEntry(F.doc(entriesCol).id, e);
-        if (c.amt > 0) batch.set(F.doc(entriesCol, c.id), { amt: c.amt, cat: c.cat, note: c.note, date: c.date, ts: c.ts });
-      }
-      batch.commit().then(() => { try { localStorage.removeItem(OLD_KEY); } catch (e) {} }).catch(fail);
-    } else {
-      S.amount = 1000; S.period = "weekly"; S.start = todayStr();
-      saveSettings();
-      setTimeout(openSettings, 50);
+    const useOld = old && !old.sample && Array.isArray(old.entries) && old.entries.length;
+    const base = useOld
+      ? { amount: Number(old.amount) > 0 ? Number(old.amount) : 1000, period: old.period === "monthly" ? "monthly" : "weekly", start: isYmd(old.start) ? old.start : todayStr() }
+      : { amount: 1000, period: "weekly", start: todayStr() };
+    const { error } = await sb.from("settings").insert(base);
+    if (error) throw error;
+    if (useOld) {
+      const rows = old.entries.filter(e => Number(e.amt) > 0 && Number(e.amt) <= 1000000 && isYmd(e.date)).slice(0, 500)
+        .map(e => ({ id: newId(), amt: Number(e.amt), cat: CAT_KEYS.includes(e.cat) ? e.cat : "other", note: String(e.note || "").slice(0, 80), date: e.date }));
+      if (rows.length) { const { error: e2 } = await sb.from("entries").insert(rows); if (!e2) { try { localStorage.removeItem(OLD_KEY); } catch (e) {} } }
     }
+    loading = false;
+    await reload();
+    if (!useOld) openSettings();
   }
 
+  const saveSettings = async () => {
+    const { error } = await sb.from("settings").update({ amount: S.amount, period: S.period, start: S.start }).eq("user_id", user.id);
+    if (error) fail(); else reload();
+  };
+  const putEntry = async e => {
+    const { error } = await sb.from("entries").insert({ id: e.id, amt: e.amt, cat: e.cat, note: e.note, date: e.date });
+    if (error) { fail(); S.entries = S.entries.filter(x => x.id !== e.id); render(); } else cacheSave();
+  };
+  const removeEntry = async id => {
+    const { error } = await sb.from("entries").delete().eq("id", id);
+    if (error) { fail(); reload(); } else cacheSave();
+  };
+
   /* ---------- app ---------- */
-  function periodEnd() {
-    const s = parse(S.start);
-    if (S.period === "monthly") { const e = new Date(s.getFullYear(), s.getMonth() + 1, s.getDate()); return ymd(addDays(e, -1)); }
+  function periodEndOf(p) {
+    const s = parse(p.start);
+    if (p.period === "monthly") { const e = new Date(s.getFullYear(), s.getMonth() + 1, s.getDate()); return ymd(addDays(e, -1)); }
     return ymd(addDays(s, 6));
   }
+  const periodEnd = () => periodEndOf(S);
+
   let cat = "food";
   $("chips").innerHTML = CATS.map(([k, l]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === cat}">${l}</button>`).join("");
   $("chips").addEventListener("click", e => {
@@ -254,10 +256,11 @@ async function start() {
 
   $("form").addEventListener("submit", e => {
     e.preventDefault();
+    if (!S) return;
     const a = Math.round(parseFloat($("amt").value) * 100) / 100;
     if (!(a > 0) || a > 1000000) { $("err").textContent = "Enter an amount between ₱0 and ₱1,000,000."; $("amt").focus(); return; }
     const d = isYmd($("date").value) ? $("date").value : todayStr();
-    const entry = { id: F.doc(entriesCol).id, amt: a, cat, note: $("note").value.trim().slice(0, 80), date: d, ts: Date.now() };
+    const entry = { id: newId(), amt: a, cat, note: $("note").value.trim().slice(0, 80), date: d, ts: Date.now() };
     S.entries.push(entry); putEntry(entry);
     $("err").textContent = ""; $("amt").value = ""; $("note").value = "";
     if (d < S.start || d > periodEnd()) $("err").textContent = "Saved, but that date is outside the current period, so it isn't counted here.";
@@ -276,7 +279,7 @@ async function start() {
     if (lastDel) { S.entries.push(lastDel); putEntry(lastDel); lastDel = null; render(); }
     $("toast").hidden = true;
   });
-  $("newPeriod").addEventListener("click", () => { S.start = todayStr(); saveSettings(); render(); });
+  $("newPeriod").addEventListener("click", () => { S.start = todayStr(); S.entries = []; render(); saveSettings(); });
 
   const dlg = $("dlg");
   function openSettings() {
@@ -292,7 +295,9 @@ async function start() {
     if (!(a > 0) || a > 10000000) { $("sErr").textContent = "Enter an allowance above ₱0."; return; }
     if (!isYmd($("sStart").value)) { $("sErr").textContent = "Pick a start date."; return; }
     S.amount = a; S.period = $("sPer").value === "monthly" ? "monthly" : "weekly"; S.start = $("sStart").value;
-    saveSettings(); dlg.close(); render();
+    dlg.close(); render(); saveSettings();
   });
+
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && user && S) reload(); });
   setInterval(() => { if (document.visibilityState === "visible") render(); }, 60000);
 }

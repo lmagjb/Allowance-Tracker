@@ -1,6 +1,5 @@
 build-config.mjs
-firebase.json
-firestore.rules
 vercel.json
 README.md
+supabase
 .assetsignore
